@@ -1,0 +1,31 @@
+name: AI kernel diagnosis (opt-in)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    if: github.ref_name == 'guam-touchscreen-fix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: npm install -g @openai/codex
+      - name: Diagnose failed build and prepare candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$OPENAI_API_KEY"
+          python3 .github/scripts/agent-loop.py
+      - name: Save proposed changes
+        if: always()
+        run: git diff > ai-candidate.patch
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-candidate
+          path: ai-candidate.patch
