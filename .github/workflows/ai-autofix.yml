@@ -1,5 +1,8 @@
-name: AI kernel diagnosis (opt-in)
+name: AI kernel diagnosis (push / opt-in)
 on:
+  push:
+    branches:
+      - guam-touchscreen-fix
   workflow_dispatch:
 permissions:
   contents: read
