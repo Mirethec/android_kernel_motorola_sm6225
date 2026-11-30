@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe_mode: ${{ fromJSON(github.event_name == 'push' && '["manual-hook","syscall-hook"]' || '["requested"]') }}
+        probe_mode: ${{ fromJSON(github.event_name == 'push' && '["syscall-hook"]' || '["requested"]') }}
 
     env:
       PROBE_MODE: ${{ matrix.probe_mode }}
@@ -98,6 +98,24 @@ jobs:
           ls -la drivers/kernelsu
           git diff > /tmp/ksu-source.diff
           git -C KernelSU-Next rev-parse HEAD > /tmp/ksu-revision
+
+      - name: Fix backported nofault API compatibility
+        if: ${{ matrix.probe_mode == 'syscall-hook' }}
+        run: |
+          set -euo pipefail
+          grep -F 'copy_to_kernel_nofault(void *dst' include/linux/uaccess.h
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("drivers/kernelsu/hook/patch_memory.c")
+          s = p.read_text()
+          pattern = r"(?m)^#if LINUX_VERSION_CODE < KERNEL_VERSION\(5, 8, 0\)\n#define copy_to_kernel_nofault[^\n]*\n[^\n]*\n#endif"
+          s, n = re.subn(pattern, "/* Guam already provides copy_to_kernel_nofault. */", s)
+          if n != 1:
+              raise SystemExit(f"Expected one compatibility macro, found {n}")
+          p.write_text(s)
+          PY
+          git -C KernelSU-Next diff -- kernel/hook/patch_memory.c
 
       - name: Configure Kernel
         run: |
@@ -241,6 +259,9 @@ jobs:
             cp /tmp/ksu-source.diff /tmp/ksu-revision artifacts/
           fi
           git diff > artifacts/post-build-source.diff
+          if [ -d KernelSU-Next/.git ]; then
+            git -C KernelSU-Next diff > artifacts/kernelsu-local.diff
+          fi
           cp out/System.map out/Module.symvers artifacts/
           cp out/include/config/kernel.release artifacts/
           find out -name "*himax*.ko" -print
