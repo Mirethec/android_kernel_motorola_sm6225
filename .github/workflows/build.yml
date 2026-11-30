@@ -26,11 +26,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe_mode: ${{ fromJSON(github.event_name == 'push' && '["integrated-disabled","integrated-enabled"]' || '["requested"]') }}
+        probe_mode: ${{ fromJSON(github.event_name == 'push' && '["manual-hook","syscall-hook"]' || '["requested"]') }}
 
     env:
       PROBE_MODE: ${{ matrix.probe_mode }}
-      ENABLE_KSU: ${{ matrix.probe_mode == 'integrated-enabled' || (github.event_name == 'workflow_dispatch' && inputs.enable_ksu) }}
+      ENABLE_KSU: ${{ (matrix.probe_mode == 'manual-hook' || matrix.probe_mode == 'syscall-hook') || (github.event_name == 'workflow_dispatch' && inputs.enable_ksu) }}
 
     steps:
       - name: Checkout Source
@@ -125,6 +125,8 @@ jobs:
             kprobes) scripts/config --file out/.config --enable KPROBES --disable KPROBE_EVENTS ;;
             kprobe-events) scripts/config --file out/.config --enable KPROBES --enable KPROBE_EVENTS ;;
             integrated-disabled|integrated-enabled) scripts/config --file out/.config --enable KPROBES --enable KPROBE_EVENTS ;;
+            manual-hook) scripts/config --file out/.config --enable KSU_MANUAL_HOOK --disable KSU_KPROBES_HOOK --disable KSU_SYSCALL_TABLE_HOOK ;;
+            syscall-hook) scripts/config --file out/.config --disable KSU_MANUAL_HOOK --disable KSU_KPROBES_HOOK --enable KSU_SYSCALL_TABLE_HOOK ;;
             requested) ;;
             *) exit 1 ;;
           esac
@@ -176,7 +178,11 @@ jobs:
           if [ "$ENABLE_KSU" = "true" ]; then
             grep -qx 'CONFIG_KSU=y' out/.config
             grep -qx 'CONFIG_KPROBES=y' out/.config
-            grep -qx 'CONFIG_KSU_KPROBES_HOOK=y' out/.config
+            case "$PROBE_MODE" in
+              manual-hook) grep -qx 'CONFIG_KSU_MANUAL_HOOK=y' out/.config ;;
+              syscall-hook) grep -qx 'CONFIG_KSU_SYSCALL_TABLE_HOOK=y' out/.config ;;
+              *) grep -qx 'CONFIG_KSU_KPROBES_HOOK=y' out/.config ;;
+            esac
           fi
 
       - name: Diagnose Android Vendor Hooks
@@ -234,6 +240,7 @@ jobs:
           if [ -f /tmp/ksu-source.diff ]; then
             cp /tmp/ksu-source.diff /tmp/ksu-revision artifacts/
           fi
+          git diff > artifacts/post-build-source.diff
           cp out/System.map out/Module.symvers artifacts/
           cp out/include/config/kernel.release artifacts/
           find out -name "*himax*.ko" -print
