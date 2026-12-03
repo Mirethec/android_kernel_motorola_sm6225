@@ -230,6 +230,39 @@ jobs:
           grep -E 'CONFIG_ANDROID_VENDOR_HOOKS|CONFIG_TRACEPOINTS|CONFIG_ANDROID' \
             out/.config || true
 
+      - name: Compare module_layout genksyms inputs
+        if: ${{ matrix.probe_mode == 'syscall-hook' }}
+        run: |
+          set -euo pipefail
+          make_args=(ARCH=arm64 CC=clang LLVM=1 CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+          mkdir -p out-abi-baseline abi-diagnostics
+          cp out/.config out-abi-baseline/.config
+          scripts/config --file out-abi-baseline/.config --disable KSU
+          make O=out-abi-baseline "${make_args[@]}" olddefconfig
+          grep -qx '# CONFIG_KSU is not set' out-abi-baseline/.config
+          grep -qx 'CONFIG_MODVERSIONS=y' out-abi-baseline/.config
+          for output in out-abi-baseline out; do
+            make -j"$(nproc)" O="$output" "${make_args[@]}" modules_prepare
+            make O="$output" "${make_args[@]}" kernel/module.symtypes
+            test -s "$output/kernel/module.symtypes"
+            grep -q '^module_layout ' "$output/kernel/module.symtypes"
+            LC_ALL=C sort "$output/kernel/module.symtypes" > "abi-diagnostics/$output.symtypes"
+          done
+          diff -u out-abi-baseline/.config out/.config > abi-diagnostics/config.diff || test "$?" -eq 1
+          diff -u abi-diagnostics/out-abi-baseline.symtypes abi-diagnostics/out.symtypes > abi-diagnostics/module.symtypes.diff || test "$?" -eq 1
+          cat abi-diagnostics/config.diff
+          wc -l abi-diagnostics/module.symtypes.diff
+          sed -n '1,120p' abi-diagnostics/module.symtypes.diff
+
+      - name: Upload genksyms comparison
+        if: ${{ always() && matrix.probe_mode == 'syscall-hook' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Guam-module-layout-genksyms
+          path: abi-diagnostics/
+          if-no-files-found: warn
+
       - name: Build Kernel
         run: |
           make -j"$(nproc)" O=out \
