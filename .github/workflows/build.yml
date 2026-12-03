@@ -144,7 +144,12 @@ jobs:
             kprobe-events) scripts/config --file out/.config --enable KPROBES --enable KPROBE_EVENTS ;;
             integrated-disabled|integrated-enabled) scripts/config --file out/.config --enable KPROBES --enable KPROBE_EVENTS ;;
             manual-hook) scripts/config --file out/.config --enable KSU_MANUAL_HOOK --disable KSU_KPROBES_HOOK --disable KSU_SYSCALL_TABLE_HOOK ;;
-            syscall-hook) scripts/config --file out/.config --disable KSU_MANUAL_HOOK --disable KSU_KPROBES_HOOK --enable KSU_SYSCALL_TABLE_HOOK ;;
+            syscall-hook)
+              scripts/config --file out/.config \
+                --disable KPROBES --disable KPROBE_EVENTS \
+                --disable KSU_MANUAL_HOOK --disable KSU_KPROBES_HOOK \
+                --enable KSU_SYSCALL_TABLE_HOOK
+              ;;
             requested) ;;
             *) exit 1 ;;
           esac
@@ -195,11 +200,20 @@ jobs:
 
           if [ "$ENABLE_KSU" = "true" ]; then
             grep -qx 'CONFIG_KSU=y' out/.config
-            grep -qx 'CONFIG_KPROBES=y' out/.config
             case "$PROBE_MODE" in
-              manual-hook) grep -qx 'CONFIG_KSU_MANUAL_HOOK=y' out/.config ;;
-              syscall-hook) grep -qx 'CONFIG_KSU_SYSCALL_TABLE_HOOK=y' out/.config ;;
-              *) grep -qx 'CONFIG_KSU_KPROBES_HOOK=y' out/.config ;;
+              syscall-hook)
+                grep -qx '# CONFIG_KPROBES is not set' out/.config
+                ! grep -qx 'CONFIG_KPROBE_EVENTS=y' out/.config || exit 1
+                grep -qx 'CONFIG_KSU_SYSCALL_TABLE_HOOK=y' out/.config
+                ;;
+              manual-hook)
+                grep -qx 'CONFIG_KPROBES=y' out/.config
+                grep -qx 'CONFIG_KSU_MANUAL_HOOK=y' out/.config
+                ;;
+              *)
+                grep -qx 'CONFIG_KPROBES=y' out/.config
+                grep -qx 'CONFIG_KSU_KPROBES_HOOK=y' out/.config
+                ;;
             esac
           fi
 
