@@ -5,3 +5,4 @@
 - Syscall hook: conflicting nofault macro; fix committed in 31cfe304cadc58a7e18c454aaa3beec66f812fe5.
 - Full original Himax CRC manifests and Android runtime verification pending.
 - Run 68 (47150937848): syscall hook enabled, KPROBES and KPROBE_EVENTS disabled. Both Himax modules built; module_layout stayed at 0x249d3753 instead of 0x7b99c8ef. This rules out the probe options as a sufficient fix. Compare the genksyms inputs for matching baseline and KernelSU-enabled builds before another ABI change.
+- Run 69 (47155959261): the KSU-disabled and syscall-hook configurations had byte-identical sorted kernel/module.symtypes; the config diff contained only KernelSU settings. The syscall-hook build still produced 0x249d3753. The diagnostic did not build a complete baseline or measure its final CRC in this run. Compare the CRC emitted into kernel/module.o and the final Module.symvers for both configurations in the same runner before changing the workflow again.
