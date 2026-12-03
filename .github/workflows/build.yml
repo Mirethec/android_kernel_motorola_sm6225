@@ -255,14 +255,6 @@ jobs:
           wc -l abi-diagnostics/module.symtypes.diff
           sed -n '1,120p' abi-diagnostics/module.symtypes.diff
 
-      - name: Upload genksyms comparison
-        if: ${{ always() && matrix.probe_mode == 'syscall-hook' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Guam-module-layout-genksyms
-          path: abi-diagnostics/
-          if-no-files-found: warn
-
       - name: Build Kernel
         run: |
           make -j"$(nproc)" O=out \
@@ -273,6 +265,30 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             Image.gz dtbs modules
+
+      - name: Trace module_layout CRC through the build
+        if: ${{ matrix.probe_mode == 'syscall-hook' }}
+        run: |
+          set -euo pipefail
+          make -j"$(nproc)" O=out-abi-baseline ARCH=arm64 CC=clang LLVM=1 \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- vmlinux modules
+          for output in out-abi-baseline out; do
+            {
+              echo "=== $output kernel/module.o.symversions ==="
+              grep -w '__crc_module_layout' "$output/kernel/module.o.symversions"
+              echo "=== $output Module.symvers ==="
+              awk '$2 == "module_layout" {print; found=1} END {exit !found}' "$output/Module.symvers"
+            } | tee "abi-diagnostics/$output-module-layout-crc.txt"
+          done
+
+      - name: Upload module ABI comparison
+        if: ${{ always() && matrix.probe_mode == 'syscall-hook' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Guam-module-layout-genksyms
+          path: abi-diagnostics/
+          if-no-files-found: warn
 
       - name: Check Device Tree Outputs
         run: |
