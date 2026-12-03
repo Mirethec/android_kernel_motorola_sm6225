@@ -64,17 +64,23 @@ jobs:
       - name: Install original Android Clang
         run: |
           set -euo pipefail
-          git clone --depth=1 --filter=blob:none --sparse https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$RUNNER_TEMP/android-clang"
-          git -C "$RUNNER_TEMP/android-clang" sparse-checkout set clang-r596125
-          CLANG_DIR="$RUNNER_TEMP/android-clang/clang-r596125/bin"
+          clang_checkout="$RUNNER_TEMP/android-clang"
+          clang_commit=9b144befdfd93b90e02c663504fb9f4b95f9faf8
+          git init "$clang_checkout"
+          git -C "$clang_checkout" remote add origin https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
+          git -C "$clang_checkout" config remote.origin.promisor true
+          git -C "$clang_checkout" config remote.origin.partialclonefilter blob:none
+          git -C "$clang_checkout" sparse-checkout set clang-r596125
+          git -C "$clang_checkout" fetch --no-tags --depth=1 --filter=blob:none origin "$clang_commit"
+          git -C "$clang_checkout" checkout --detach FETCH_HEAD
+          test "$(git -C "$clang_checkout" rev-parse HEAD)" = "$clang_commit"
+          CLANG_DIR="$clang_checkout/clang-r596125/bin"
           test -x "$CLANG_DIR/clang"
           "$CLANG_DIR/clang" --version | tee /tmp/compiler-version
           grep -F 'clang version 22.0.2' /tmp/compiler-version
           grep -F 'based on r596125' /tmp/compiler-version
           grep -F 'de03d430485c884861198b25459851f429cbdbad' /tmp/compiler-version
-          if ! grep -Fq '15071444' /tmp/compiler-version; then
-            echo "::warning::Android Clang build number differs from original ROM; verify module CRCs before flashing."
-          fi
+          grep -F 'Android (15071444,' /tmp/compiler-version
           echo "$CLANG_DIR" >> "$GITHUB_PATH"
 
       - name: Show Compiler Version
