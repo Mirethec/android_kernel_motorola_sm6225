@@ -85,7 +85,7 @@ env = {k: v for k, v in os.environ.items()
 env["OPENAI_API_KEY"] = os.environ["OPENAI_API_KEY"]
 subprocess.run(
     ["codex", "exec", "--sandbox", "workspace-write",
-     "--ask-for-approval", "never", prompt],
+     "-c", "approval_policy=never", prompt],
     env=env, check=True, timeout=1800,
 )
 changed = cmd("git", "status", "--porcelain").splitlines()
