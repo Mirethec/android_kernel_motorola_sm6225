@@ -86,6 +86,22 @@ jobs:
       - name: Show Compiler Version
         run: clang --version
 
+      - name: Capture clean ROM module_layout inputs before KernelSU integration
+        if: ${{ matrix.probe_mode == 'syscall-hook' }}
+        run: |
+          set -euo pipefail
+          make_args=(ARCH=arm64 CC=clang LLVM=1 CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+          mkdir -p out-abi-clean abi-diagnostics
+          cp "$RUNNER_TEMP/guam-original.config" out-abi-clean/.config
+          scripts/config --file out-abi-clean/.config --disable KPROBES --disable KPROBE_EVENTS
+          make O=out-abi-clean "${make_args[@]}" olddefconfig
+          make -j"$(nproc)" O=out-abi-clean "${make_args[@]}" modules_prepare
+          make O=out-abi-clean "${make_args[@]}" kernel/module.symtypes kernel/module.o
+          LC_ALL=C sort out-abi-clean/kernel/module.symtypes > abi-diagnostics/out-abi-clean.symtypes
+          grep -w '__crc_module_layout' out-abi-clean/kernel/module.o.symversions | tee abi-diagnostics/out-abi-clean-module-layout-crc.txt
+          git status --short --untracked-files=no > abi-diagnostics/clean-source-status.txt
+
       - name: Integrate KernelSU Next
         if: ${{ env.ENABLE_KSU == 'true' || matrix.probe_mode == 'integrated-disabled' }}
         run: |
@@ -260,6 +276,9 @@ jobs:
           cat abi-diagnostics/config.diff
           wc -l abi-diagnostics/module.symtypes.diff
           sed -n '1,120p' abi-diagnostics/module.symtypes.diff
+          diff -u abi-diagnostics/out-abi-clean.symtypes abi-diagnostics/out-abi-baseline.symtypes > abi-diagnostics/clean-vs-integrated.symtypes.diff || test "$?" -eq 1
+          wc -l abi-diagnostics/clean-vs-integrated.symtypes.diff
+          sed -n '1,120p' abi-diagnostics/clean-vs-integrated.symtypes.diff
 
       - name: Build Kernel
         run: |
