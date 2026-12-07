@@ -276,6 +276,10 @@ jobs:
             grep -w '__crc_module_layout' "$output/kernel/module.o.symversions"
             test -s "$output/kernel/module.symtypes"
             grep -q '^module_layout ' "$output/kernel/module.symtypes"
+            make O="$output" "${make_args[@]}" kernel/module.o
+            grep -w '__crc_module_layout' "$output/kernel/module.o.symversions" | tee "abi-diagnostics/$output-single-object-crc.txt"
+            cp "$output/kernel/.module.o.cmd" "abi-diagnostics/$output-single-object.cmd"
+            rm "$output/kernel/module.o" "$output/kernel/module.o.symversions"
             LC_ALL=C sort "$output/kernel/module.symtypes" > "abi-diagnostics/$output.symtypes"
           done
           diff -u abi-diagnostics/clean.config out-abi-baseline/.config > abi-diagnostics/clean-vs-integrated.config.diff || test "$?" -eq 1
@@ -303,7 +307,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            Image.gz dtbs modules
+            KBUILD_SYMTYPES=1 Image.gz dtbs modules
 
       - name: Trace module_layout CRC through the build
         if: ${{ matrix.probe_mode == 'syscall-hook' }}
@@ -311,11 +315,13 @@ jobs:
           set -euo pipefail
           make -j"$(nproc)" O=out-abi-baseline ARCH=arm64 CC=clang LLVM=1 \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- vmlinux modules
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- KBUILD_SYMTYPES=1 vmlinux modules
           for output in out-abi-baseline out; do
             {
               echo "=== $output kernel/module.o.symversions ==="
               grep -w '__crc_module_layout' "$output/kernel/module.o.symversions"
+              cp "$output/kernel/.module.o.cmd" "abi-diagnostics/$output-full-build.cmd"
+              LC_ALL=C sort "$output/kernel/module.symtypes" > "abi-diagnostics/$output-full-build.symtypes"
               echo "=== $output Module.symvers ==="
               awk '$2 == "module_layout" {print; found=1} END {exit !found}' "$output/Module.symvers"
             } | tee "abi-diagnostics/$output-module-layout-crc.txt"
