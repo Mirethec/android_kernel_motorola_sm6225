@@ -97,7 +97,10 @@ jobs:
           scripts/config --file out-abi-clean/.config --disable KPROBES --disable KPROBE_EVENTS
           make O=out-abi-clean "${make_args[@]}" olddefconfig
           make -j"$(nproc)" O=out-abi-clean "${make_args[@]}" modules_prepare
-          make O=out-abi-clean "${make_args[@]}" kernel/module.symtypes kernel/module.o
+          make O=out-abi-clean "${make_args[@]}" V=1 KBUILD_SYMTYPES=1 kernel/module.o > abi-diagnostics/clean-module-build.log 2>&1 || { cat abi-diagnostics/clean-module-build.log; exit 1; }
+          cp out-abi-clean/kernel/module.symtypes abi-diagnostics/clean-raw.symtypes
+          cp out-abi-clean/kernel/module.o.symversions abi-diagnostics/clean-module.o.symversions
+          cp out-abi-clean/.config abi-diagnostics/clean.config
           LC_ALL=C sort out-abi-clean/kernel/module.symtypes > abi-diagnostics/out-abi-clean.symtypes
           grep -w '__crc_module_layout' out-abi-clean/kernel/module.o.symversions | tee abi-diagnostics/out-abi-clean-module-layout-crc.txt
           git status --short --untracked-files=no > abi-diagnostics/clean-source-status.txt
@@ -266,10 +269,21 @@ jobs:
           grep -qx 'CONFIG_MODVERSIONS=y' out-abi-baseline/.config
           for output in out-abi-baseline out; do
             make -j"$(nproc)" O="$output" "${make_args[@]}" modules_prepare
-            make O="$output" "${make_args[@]}" kernel/module.symtypes
+            make O="$output" "${make_args[@]}" V=1 KBUILD_SYMTYPES=1 kernel/module.o > "abi-diagnostics/$output-module-build.log" 2>&1 || { cat "abi-diagnostics/$output-module-build.log"; exit 1; }
+            cp "$output/kernel/module.symtypes" "abi-diagnostics/$output-raw.symtypes"
+            cp "$output/kernel/module.o.symversions" "abi-diagnostics/$output-module.o.symversions"
+            printf '%s early object CRC: ' "$output"
+            grep -w '__crc_module_layout' "$output/kernel/module.o.symversions"
             test -s "$output/kernel/module.symtypes"
             grep -q '^module_layout ' "$output/kernel/module.symtypes"
             LC_ALL=C sort "$output/kernel/module.symtypes" > "abi-diagnostics/$output.symtypes"
+          done
+          diff -u abi-diagnostics/clean.config out-abi-baseline/.config > abi-diagnostics/clean-vs-integrated.config.diff || test "$?" -eq 1
+          cat abi-diagnostics/clean-vs-integrated.config.diff
+          for output in out-abi-baseline out; do
+            diff -u abi-diagnostics/clean-raw.symtypes "abi-diagnostics/$output-raw.symtypes" > "abi-diagnostics/clean-vs-$output-raw.diff" || test "$?" -eq 1
+            wc -l "abi-diagnostics/clean-vs-$output-raw.diff"
+            sed -n '1,80p' "abi-diagnostics/clean-vs-$output-raw.diff"
           done
           diff -u out-abi-baseline/.config out/.config > abi-diagnostics/config.diff || test "$?" -eq 1
           diff -u abi-diagnostics/out-abi-baseline.symtypes abi-diagnostics/out.symtypes > abi-diagnostics/module.symtypes.diff || test "$?" -eq 1
