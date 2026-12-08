@@ -142,6 +142,50 @@ jobs:
           PY
           git -C KernelSU-Next diff -- kernel/hook/patch_memory.c
 
+      - name: Preserve Guam seccomp layout for KernelSU backport
+        if: ${{ env.ENABLE_KSU == 'true' }}
+        run: |
+          set -euo pipefail
+          grep -Fq 'atomic_t filter_count;' drivers/kernelsu/Kbuild
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("include/linux/seccomp.h")
+          source = path.read_text()
+          original = "struct seccomp {\n\tint mode;\n\tstruct seccomp_filter *filter;\n};"
+          if source.count(original) != 1 or "atomic_t filter_count;" in source:
+              raise SystemExit("Unexpected Guam seccomp layout")
+          replacement = """#include <linux/atomic.h>
+
+          struct seccomp {
+          	int mode;
+          #ifndef __GENKSYMS__
+          	/* Use the implicit ARM64 padding before filter. */
+          	atomic_t filter_count;
+          #endif
+          	struct seccomp_filter *filter;
+          };
+
+          #ifndef __GENKSYMS__
+          struct guam_seccomp_original_layout {
+          	int mode;
+          	struct seccomp_filter *filter;
+          };
+
+          _Static_assert(sizeof(struct seccomp) == sizeof(struct guam_seccomp_original_layout),
+                         "seccomp size changed");
+          _Static_assert(__alignof__(struct seccomp) == __alignof__(struct guam_seccomp_original_layout),
+                         "seccomp alignment changed");
+          _Static_assert(__builtin_offsetof(struct seccomp, mode) ==
+                         __builtin_offsetof(struct guam_seccomp_original_layout, mode),
+                         "seccomp mode offset changed");
+          _Static_assert(__builtin_offsetof(struct seccomp, filter) ==
+                         __builtin_offsetof(struct guam_seccomp_original_layout, filter),
+                         "seccomp filter offset changed");
+          #endif"""
+          path.write_text(source.replace(original, replacement))
+          PY
+
       - name: Configure Kernel
         run: |
           set -euo pipefail
