@@ -322,6 +322,12 @@ jobs:
               grep -w '__crc_module_layout' "$output/kernel/module.o.symversions"
               cp "$output/kernel/.module.o.cmd" "abi-diagnostics/$output-full-build.cmd"
               LC_ALL=C sort "$output/kernel/module.symtypes" > "abi-diagnostics/$output-full-build.symtypes"
+              echo "=== $output isolated vs full-build compile command ==="
+              diff -u <(head -n 1 "abi-diagnostics/$output-single-object.cmd") <(head -n 1 "abi-diagnostics/$output-full-build.cmd") || test "$?" -eq 1
+              echo "=== $output isolated vs full-build symbol types ==="
+              diff -u "abi-diagnostics/$output.symtypes" "abi-diagnostics/$output-full-build.symtypes" > "abi-diagnostics/$output-isolated-vs-full.symtypes.diff" || test "$?" -eq 1
+              wc -l "abi-diagnostics/$output-isolated-vs-full.symtypes.diff"
+              sed -n '1,120p' "abi-diagnostics/$output-isolated-vs-full.symtypes.diff"
               echo "=== $output Module.symvers ==="
               awk '$2 == "module_layout" {print; found=1} END {exit !found}' "$output/Module.symvers"
             } | tee "abi-diagnostics/$output-module-layout-crc.txt"
