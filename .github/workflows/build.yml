@@ -186,6 +186,41 @@ jobs:
           path.write_text(source.replace(original, replacement))
           PY
 
+      - name: Trace KernelSU Manager descriptor requests
+        if: ${{ matrix.probe_mode == 'syscall-hook' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("drivers/kernelsu/supercall/supercall.c")
+          source = path.read_text()
+          original = (
+              "\t\tif (current_uid().val != 0 && !allowed_for_su())\n"
+              "\t\t\treturn 0;\n\n"
+              "\t\ttw = kzalloc(sizeof(*tw), GFP_ATOMIC);\n"
+              "\t\tif (!tw)\n"
+              "\t\t\treturn 0;"
+          )
+          replacement = (
+              '\t\tpr_info_ratelimited("guam-ksu-diag: fd request pid=%d uid=%u\\n",\n'
+              "\t\t\t\t    current->pid, current_uid().val);\n"
+              "\t\tif (current_uid().val != 0 && !allowed_for_su()) {\n"
+              '\t\t\tpr_info_ratelimited("guam-ksu-diag: fd denied pid=%d uid=%u\\n",\n'
+              "\t\t\t\t\t    current->pid, current_uid().val);\n"
+              "\t\t\treturn 0;\n"
+              "\t\t}\n\n"
+              "\t\ttw = kzalloc(sizeof(*tw), GFP_ATOMIC);\n"
+              "\t\tif (!tw) {\n"
+              '\t\t\tpr_warn_ratelimited("guam-ksu-diag: fd allocation failed pid=%d\\n", current->pid);\n'
+              "\t\t\treturn 0;\n"
+              "\t\t}"
+          )
+          if source.count(original) != 1:
+              raise SystemExit("Unexpected KernelSU descriptor request implementation")
+          path.write_text(source.replace(original, replacement))
+          PY
+
       - name: Configure Kernel
         run: |
           set -euo pipefail
